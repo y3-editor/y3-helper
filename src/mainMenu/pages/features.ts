@@ -455,6 +455,20 @@ export class 功能 extends TreeNode {
                     iconPath: new vscode.ThemeIcon('debug-alt'),
                     tooltip: l10n.t('附加到已经启动的本地云脚本；需要让游戏处于运行状态。'),
                     show: () => env.hasCloudScript,
+                    update: async (node) => {
+                        if (!config.multiMode) {
+                            node.description = undefined;
+                            node.tooltip = l10n.t('附加到已经启动的本地云脚本；需要让游戏处于运行状态。');
+                            node.command = {
+                                command: 'y3-helper.attachCloudScript',
+                                title: l10n.t('调试器附加云脚本'),
+                            };
+                            return;
+                        }
+                        node.description = l10n.t('多开模式不可用');
+                        node.tooltip = l10n.t('本地多开连接正式远程云脚本服，不能附加本地云脚本调试器。');
+                        node.command = undefined;
+                    },
                     childs: [
                         new TreeNode(l10n.t('自动附加'), {
                             checkboxState: config.attachCloudScriptWhenLaunch && !config.multiMode

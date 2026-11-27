@@ -81,6 +81,15 @@ export function init(context: vscode.ExtensionContext) {
             launch.hide();
             attach.hide();
         }
+        if (config.multiMode) {
+            attachCloud.text = l10n.t('☁️附加云脚本（多开不可用）');
+            attachCloud.tooltip = l10n.t('本地多开连接正式远程云脚本服，不能附加本地云脚本调试器。');
+            attachCloud.command = undefined;
+        } else {
+            attachCloud.text = l10n.t('☁️附加云脚本');
+            attachCloud.tooltip = l10n.t('调试器附加云脚本');
+            attachCloud.command = 'y3-helper.attachCloudScript';
+        }
         if (env.hasCloudScript && process.platform === 'win32'
             && vscode.workspace.getConfiguration('Y3-Helper', vscode.workspace.workspaceFolders?.[0]).get('ShowStatusBarItem')) {
             attachCloud.show();

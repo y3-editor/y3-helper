@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import * as fs from 'fs/promises';
 import * as path from 'path';
+import * as l10n from '@vscode/l10n';
 import { randomUUID } from 'crypto';
 import { env } from './env';
 import { config } from './config';
@@ -57,6 +58,8 @@ function reportError(error: unknown) {
 export function prepare(): Promise<boolean> {
     preparing = preparing.catch(() => false).then(async () => {
         if (disposed) { return false; }
+        // 多开模式走远程云脚本服，本地云脚本没有调试器，不必准备调试信息。
+        if (config.multiMode) { return false; }
         const project = env.projectUri?.fsPath;
         if (!project || process.platform !== 'win32') { return false; }
         try {
@@ -87,7 +90,9 @@ export async function attach(): Promise<boolean> {
             throw new Error('请先打开云脚本项目（仅 Windows 支持本地调试）。');
         }
         if (config.multiMode) {
-            throw new Error('本地多开使用远程云脚本服，不能附加本地云脚本。');
+            // 多开走远程云脚本服，本地没有可附加的调试端口，直接告知而不是尝试连接。
+            void vscode.window.showInformationMessage(l10n.t('本地多开连接正式远程云脚本服，不能附加本地云脚本调试器。'));
+            return false;
         }
         const port = await readCloudScriptDebugPort(project);
         if (!port) {
