@@ -21,9 +21,7 @@
         "onDebugResolve:y3lua",
         "onDebugDynamicConfigurations",
         "onCommand:y3-helper.startMCPServer",
-        "onCommand:y3-helper.stopMCPServer",
-        "onCommand:y3-helper.showMcpDoc",
-        "onCommand:y3-helper.killGame"
+        "onCommand:y3-helper.stopMCPServer"
     ],
     "main": "./dist/extension.js",
     "capabilities": {
