@@ -19,7 +19,7 @@
         "workspaceContains:y3/更新日志.md",
         "workspaceContains:y3/CHANGELOG.md",
         "onDebugResolve:y3lua",
-        "onDebugDynamicConfigurations",
+        "onDebugDynamicConfigurations:y3lua",
         "onCommand:y3-helper.startMCPServer",
         "onCommand:y3-helper.stopMCPServer"
     ],
