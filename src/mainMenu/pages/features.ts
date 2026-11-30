@@ -172,6 +172,9 @@ function 多开模式() {
         },
         childs: [],
         update: async (node) => {
+            node.checkboxState = config.multiMode
+                ? vscode.TreeItemCheckboxState.Checked
+                : vscode.TreeItemCheckboxState.Unchecked;
             await env.mapReady();
             const roles = env.project?.multiPlayerRoles ?? [];
             const roleIds = roles.map((role) => role.id);
