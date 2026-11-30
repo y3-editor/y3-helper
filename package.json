@@ -422,6 +422,16 @@
                 "command": "y3-helper.showMcpDoc",
                 "title": "查看 MCP 接入文档",
                 "category": "%Y3开发助手%"
+            },
+            {
+                "command": "y3-helper.setMultiMode",
+                "title": "开启/关闭多开模式",
+                "category": "%Y3开发助手%"
+            },
+            {
+                "command": "y3-helper.getMultiMode",
+                "title": "查询是否处于多开模式",
+                "category": "%Y3开发助手%"
             }
         ],
         "configuration": {

@@ -145,6 +145,8 @@
   "跳字": "Jump Text",
   "字体": "Font",
   "多开模式": "Multi-instance Mode",
+  "已开启多开模式，请手动启动编辑器登录（并选择30天免登录）再启动游戏": "Multi-instance mode enabled. Please log in to the editor manually (and select 30 days without login) before starting the game",
+  "已关闭多开模式": "Multi-instance mode disabled",
   "无法读取阵营角色配置": "Unable to read faction role settings",
   "请手动启动编辑器登录（并选择30天免登录）再使用此功能": "Please manually start the editor login (and select 30 days no login) before using this feature",
   "玩家{0}": "Player {0}",

@@ -96,6 +96,20 @@ class Helper {
                 vscode.commands.executeCommand('vscode.openFolder', env.projectUri);
             }
         });
+        vscode.commands.registerCommand('y3-helper.setMultiMode', async (enabled: boolean | undefined) => {
+            const target = typeof enabled === 'boolean' ? enabled : true;
+            config.update(() => {
+                config.multiMode = target;
+            });
+            mainMenu.refresh();
+            if (target) {
+                vscode.window.showInformationMessage(l10n.t('已开启多开模式，请手动启动编辑器登录（并选择30天免登录）再启动游戏'));
+            } else {
+                vscode.window.showInformationMessage(l10n.t('已关闭多开模式'));
+            }
+            return target;
+        });
+        vscode.commands.registerCommand('y3-helper.getMultiMode', async () => config.multiMode);
         vscode.commands.registerCommand('y3-helper.shell', async (...args: any[]) => {
             runShell(l10n.t("执行命令"), args[0], args.slice(1));
         });
