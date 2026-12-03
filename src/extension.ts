@@ -10,7 +10,7 @@ import * as mainMenu from './mainMenu';
 
 import { env } from './env';
 import { runShell } from './runShell';
-import { initY3Library, isManagedY3LibraryRepo, isY3LibraryInitialized, Y3_LIBRARY_REPO_URLS, Y3LibraryInitResult } from './y3LibraryInit';
+import { initY3Library, isManagedY3LibraryRepo, Y3_LIBRARY_REPO_URLS, Y3LibraryInitResult } from './y3LibraryInit';
 import {
     getConfigRepoUrl, checkForUpdates, performUpdate, forceRemoteUpdate, clearCachedUpdateStatus,
     getCachedUpdateStatus, getCloneY3MakerPreference, getY3MakerDirState,
@@ -813,8 +813,8 @@ class Helper {
         this.autoStartMCPTask = (async () => {
             try {
                 await env.mapReady();
-                const y3Uri = env.y3RepoUri;
-                if (this.tcpServer || !y3Uri || !await isY3LibraryInitialized(y3Uri)) {
+                // 没有加载到 Y3 地图工程时不启动，MCP 工具全部依赖工程上下文
+                if (this.tcpServer || !env.project) {
                     return;
                 }
                 await this.runStartupStep('startMCPServer', () => this.startTCPServer(true));
