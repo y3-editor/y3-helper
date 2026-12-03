@@ -346,7 +346,7 @@ export class TCPServer extends vscode.Disposable {
         ));
 
         server.registerTool('kill_game', {
-            description: 'Force kill this project\'s game processes (taskkill /T /F, never the editor) and clear the game session. Use it when stop_game left processes alive behind the in-game quit dialog, when windows never connected, or when no game session exists but game windows are still open.',
+            description: 'Force kill this project\'s game processes (taskkill /T /F, never the editor) and clear the game session. Starts the elevated agent first when game processes exist (may prompt UAC once), so admin-privileged games can be killed too. Use it when stop_game left processes alive behind the in-game quit dialog, when windows never connected, or when no game session exists but game windows are still open.',
             inputSchema: {}
         }, async () => this.runTool(
             async () => await this.sessionManager.killGame()

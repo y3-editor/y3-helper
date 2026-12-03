@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import * as l10n from '@vscode/l10n';
+import * as path from 'path';
 import { spawn } from 'child_process';
 import { env } from './env';
 import { getLaunchAgent } from './launchAgent/manager';
@@ -42,8 +43,29 @@ async function killByCommandLine(projectPath: string): Promise<number> {
     return Number.isNaN(count) ? 0 : count;
 }
 
+/** 是否有游戏进程在跑（只看进程名，不区分工程） */
+async function hasGameProcess(): Promise<boolean> {
+    if (process.platform !== 'win32') {
+        return false;
+    }
+    const name = GAME_EXE.replace(/\.exe$/i, '');
+    const output = await runPowerShell(
+        `$p = @(Get-Process -Name '${name}' -ErrorAction SilentlyContinue); Write-Output $p.Count`,
+    );
+    return (Number.parseInt(output.trim(), 10) || 0) > 0;
+}
+
 export async function killGame(options: { silent?: boolean } = {}): Promise<number> {
-    let agent = getLaunchAgent();
+    const agent = getLaunchAgent();
+    // 管理员权限启动的游戏只有提权代理能终止；代理未连接时先拉起（会弹一次 UAC）。
+    // 没有游戏进程时不做这一步，避免无谓的提权弹窗。
+    if (agent && env.editorExeUri && await hasGameProcess()) {
+        try {
+            await agent.ensureAgent(path.dirname(env.editorExeUri.fsPath));
+        } catch (error) {
+            tools.log.warn(`[Y3-Helper] 提权代理不可用，只能关闭非管理员权限的游戏进程：${String(error)}`);
+        }
+    }
     let killedByAgent = agent ? await agent.kill() : 0;
 
     let projectPath = env.projectUri?.fsPath;

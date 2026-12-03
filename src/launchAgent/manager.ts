@@ -148,7 +148,8 @@ export class LaunchAgentManager {
         this.onAgentLost();
     }
 
-    private async ensureAgent(allowDir: string): Promise<void> {
+    /** 确保代理已连接；未连接时拉起代理（会弹一次 UAC） */
+    public async ensureAgent(allowDir: string): Promise<void> {
         if (this.socket && !this.socket.destroyed) {
             if (normalizeDir(this.allowDir) === normalizeDir(allowDir)) {
                 return;
