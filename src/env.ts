@@ -635,7 +635,7 @@ class Env {
         this.globalHelperUri = vscode.Uri.joinPath(this.globalScriptUri, `${l10n.t("y3-helper")}`);
         this.globalMetaUri = vscode.Uri.joinPath(this.globalHelperUri, 'meta');
         this.globalPluginUri = vscode.Uri.joinPath(this.globalHelperUri, 'plugin');
-        this.hasCloudScript = await y3.fs.isExists(vscode.Uri.joinPath(this.projectUri, 'cloud_script'));
+        await this.refreshCloudScript();
         this.project?.dispose();
         this.project = new Project(projectUri, () => {
             this.fireOnDidReload();
@@ -660,6 +660,13 @@ class Env {
             return;
         }
         await this.updateMap(true, askUser);
+    }
+
+    /** 只重测云脚本是否存在。初始化云脚本后调用，不必重建 Project。 */
+    public async refreshCloudScript() {
+        this.hasCloudScript = this.projectUri
+            ? await y3.fs.isExists(vscode.Uri.joinPath(this.projectUri, 'cloud_script'))
+            : false;
     }
 }
 

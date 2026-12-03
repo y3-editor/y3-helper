@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import * as path from 'path';
+import * as l10n from '@vscode/l10n';
 import { execGit } from './tools/git';
 import { moveDirContents } from './tools/fs';
 
@@ -20,6 +21,27 @@ export const Y3_LIBRARY_REPO_URLS: Record<Y3LibraryRepoSource, string> = {
 
 /** 官方仓库名，用来判断目录是不是本工具拉下来的 */
 const OWNED_REPO_NAMES = new Set(['y3-lualib', 'lualib']);
+
+/** 手动初始化前问一次从哪拉；返回 undefined 表示用户取消。云脚本初始化复用同一段文案。 */
+export async function askRepoSource(): Promise<'github' | 'gitee' | undefined> {
+    const optionsGithub = 'Github (可能需要代理）';
+    const optionsGitee  = 'Gitee (国内镜像）';
+
+    const result = await vscode.window.showInformationMessage(
+        l10n.t('请选择仓库来源：'),
+        { modal: true },
+        optionsGithub,
+        optionsGitee,
+    );
+
+    if (result === optionsGithub) {
+        return 'github';
+    }
+    if (result === optionsGitee) {
+        return 'gitee';
+    }
+    return undefined;
+}
 
 export function isOwnedY3LibraryRepoUrl(url: string): boolean {
     const name = url.trim()

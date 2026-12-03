@@ -10,7 +10,8 @@ import * as mainMenu from './mainMenu';
 
 import { env } from './env';
 import { runShell } from './runShell';
-import { initY3Library, isManagedY3LibraryRepo, Y3_LIBRARY_REPO_URLS, Y3LibraryInitResult } from './y3LibraryInit';
+import { askRepoSource, initY3Library, isManagedY3LibraryRepo, Y3_LIBRARY_REPO_URLS, Y3LibraryInitResult } from './y3LibraryInit';
+import { CLOUD_SCRIPT_REPO_URLS, CloudScriptInitResult, initCloudScript } from './cloudScriptInit';
 import {
     getConfigRepoUrl, checkForUpdates, performUpdate, forceRemoteUpdate, clearCachedUpdateStatus,
     getCachedUpdateStatus, getCloneY3MakerPreference, getY3MakerDirState,
@@ -346,23 +347,7 @@ class Helper {
 
     /** 手动初始化前问一次从哪拉；返回 undefined 表示用户取消 */
     private async askY3LibrarySource(): Promise<'github' | 'gitee' | undefined> {
-        const optionsGithub = 'Github (可能需要代理）';
-        const optionsGitee  = 'Gitee (国内镜像）';
-
-        const result = await vscode.window.showInformationMessage(
-            l10n.t('请选择仓库来源：'),
-            { modal: true },
-            optionsGithub,
-            optionsGitee,
-        );
-
-        if (result === optionsGithub) {
-            return 'github';
-        }
-        if (result === optionsGitee) {
-            return 'gitee';
-        }
-        return undefined;
+        return await askRepoSource();
     }
 
     /** 已存在但不是本工具拉取的目录：只在用户明确选择后才备份替换 */
@@ -559,6 +544,107 @@ class Helper {
                 running = false;
             }
         });
+    }
+
+    private registerCommandOfInitCloudScript() {
+        let running = false;
+        vscode.commands.registerCommand('y3-helper.initCloudScript', async () => {
+            if (running) {
+                return;
+            }
+            running = true;
+            try {
+                await vscode.window.withProgress({
+                    location: vscode.ProgressLocation.Notification,
+                    title: l10n.t('正在初始化云脚本...'),
+                }, async () => {
+                    await env.mapReady();
+                    if (!env.projectUri) {
+                        vscode.window.showErrorMessage(l10n.t('未找到Y3项目路径！'));
+                        return;
+                    }
+                    const projectUri = env.projectUri;
+                    // 云脚本基础库放在 cloud_script/y3，入口用 require 'y3' 引用
+                    const cloudScriptUri = vscode.Uri.joinPath(projectUri, 'cloud_script', 'y3');
+
+                    const result = await initCloudScript({
+                        projectUri,
+                        cloudScriptUri,
+                        prompts: {
+                            askRepoSource: () => this.askY3LibrarySource(),
+                            askUnmanagedAction: (uri, entries) => this.askUnmanagedCloudScriptAction(uri, entries),
+                        },
+                        clone: (source) => runShell(
+                            l10n.t('初始化云脚本（{0}）', source),
+                            'git',
+                            ['clone', CLOUD_SCRIPT_REPO_URLS[source], cloudScriptUri.fsPath],
+                        ),
+                    });
+
+                    if (!this.reportCloudScriptInitResult(result, cloudScriptUri)) {
+                        return;
+                    }
+                    await env.refreshCloudScript();
+                    mainMenu.refresh();
+                });
+            } finally {
+                running = false;
+            }
+        });
+    }
+
+    /** 已存在但不是 git 仓库的 cloud_script 目录：只在用户明确选择后才备份替换 */
+    private async askUnmanagedCloudScriptAction(cloudScriptUri: vscode.Uri, entries: string[]): Promise<'backup' | 'cancel'> {
+        const backupOption = l10n.t('备份并替换');
+        const preview = entries.length === 0
+            ? l10n.t('空目录')
+            : l10n.t('现有 {0} 项：{1}', String(entries.length), entries.slice(0, 6).join('、'));
+
+        const choice = await vscode.window.showInformationMessage(
+            l10n.t('检测到已存在的云脚本库目录，要怎么处理？'),
+            {
+                modal: true,
+                detail: l10n.t('{0}\n\n这个目录不是本工具拉取的云脚本库，直接覆盖会丢失你维护的内容。\n备份并替换：先把原目录整份移动到项目根目录的 .cloud-script-backup，再拉取官方仓库。\n取消：先不动。\n\n目录：{1}', preview, cloudScriptUri.fsPath),
+            },
+            backupOption,
+        );
+
+        return choice === backupOption ? 'backup' : 'cancel';
+    }
+
+    private reportCloudScriptInitResult(result: CloudScriptInitResult, cloudScriptUri: vscode.Uri): boolean {
+        switch (result.status) {
+            case 'canceled':
+                vscode.window.showWarningMessage(l10n.t('已取消初始化云脚本'));
+                return false;
+            case 'initialized':
+                vscode.window.showErrorMessage(l10n.t('云脚本已经初始化过了！'));
+                return false;
+            case 'occupied':
+                vscode.window.showErrorMessage(l10n.t('{0} 已被占用，请手动删除它！', cloudScriptUri.fsPath));
+                return false;
+            case 'backup-failed':
+                vscode.window.showErrorMessage(result.backupUri
+                    ? l10n.t('备份 {0} 失败，部分内容可能在 {1}，请手动处理！', cloudScriptUri.fsPath, result.backupUri.fsPath)
+                    : l10n.t('备份 {0} 失败，请手动处理！', cloudScriptUri.fsPath));
+                return false;
+            case 'clone-failed':
+                if (result.restored) {
+                    vscode.window.showErrorMessage(l10n.t('云脚本拉取失败，已还原原有目录。'));
+                } else if (result.backupUri) {
+                    vscode.window.showErrorMessage(l10n.t('云脚本拉取失败！原有目录已备份到 {0}', result.backupUri.fsPath));
+                } else {
+                    vscode.window.showErrorMessage(l10n.t('云脚本拉取失败！'));
+                }
+                return false;
+            case 'success':
+                if (result.backupUri) {
+                    vscode.window.showInformationMessage(l10n.t('已备份原目录到 {0}', result.backupUri.fsPath));
+                } else {
+                    vscode.window.showInformationMessage(l10n.t('云脚本初始化完成'));
+                }
+                return true;
+        }
     }
 
     private registerCommandOfMakeLuaDoc() {
@@ -897,6 +983,7 @@ class Helper {
 
     public start() {
         this.registerCommandOfInitProject();
+        this.registerCommandOfInitCloudScript();
         this.registerCommandOfMakeLuaDoc();
         this.registerCommandOfLaunchGame();
         this.registerCommandOfGenerateGmp();
