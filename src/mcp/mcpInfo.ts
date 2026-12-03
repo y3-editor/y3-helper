@@ -14,8 +14,9 @@ Typical workflow:
 4. get_logs and read_problems_lua to diagnose failures.
 5. For multi-player testing, call get_multi_player_roles, then launch_game with { multiMode: true, players: [roleId, ...] }.
 6. When several game windows run, target one with clientSlot or roleId from get_game_status. In a multi-player session, omitting both from quick_restart/stop_game operates on every connected window.
-7. After editing editor_table/UI/terrain/Lua files, call generate_gmp to rebuild every level gmp offline before launch_game.
-8. Use get_ui_canvas to discover dot-separated UI node paths, then call get_ui_center_by_path or trigger_ui_touch_event_by_path to inspect screen coordinates or click runtime UI controls.`;
+7. stop_game only quits the game logic over TCP; the game process usually stays alive behind the in-game quit confirmation dialog. Call kill_game to force kill this project's game processes (never the editor), including windows that never connected or when no session exists.
+8. After editing editor_table/UI/terrain/Lua files, call generate_gmp to rebuild every level gmp offline before launch_game.
+9. Use get_ui_canvas to discover dot-separated UI node paths, then call get_ui_center_by_path or trigger_ui_touch_event_by_path to inspect screen coordinates or click runtime UI controls.`;
 
 const TOOL_TABLE = [
     '| 工具 | 说明 |',
@@ -25,7 +26,8 @@ const TOOL_TABLE = [
     '| `get_game_status` | 查询游戏与已连接客户端的运行状态 |',
     '| `execute_lua` | 在运行中的游戏里执行 Lua 代码 |',
     '| `quick_restart` | 快速重启游戏；多开无目标时重启全部窗口 |',
-    '| `stop_game` | 停止游戏；多开无目标时停止全部已连接窗口 |',
+    '| `stop_game` | 停止游戏逻辑（发退出命令），进程可能停留在游戏内确认框；多开无目标时停止全部已连接窗口 |',
+    '| `kill_game` | 强制结束本工程的游戏进程（不结束编辑器），并清理会话 |',
     '| `get_logs` | 读取最近的游戏日志 |',
     '| `capture_screenshot` | 截取游戏画面 |',
     '| `read_problems_lua` | 获取工程内 Lua 文件的静态检查诊断 |',
@@ -127,5 +129,6 @@ ${TOOL_TABLE}
 5. 修改工程内 Lua 代码后，\`quick_restart\` 重载游戏代码
 6. 出错时用 \`get_logs\`、\`read_problems_lua\` 定位问题
 7. 多开会话不指定目标时，\`quick_restart\` / \`stop_game\` 作用于全部已连接窗口；\`stop_game\` 可传 \`forceKillAll: true\` 清理未连接窗口
+8. \`stop_game\` 只让游戏逻辑退出，进程通常停在游戏内的退出确认框；要真正结束进程（含未连接窗口、无会话残留）请调用 \`kill_game\`
 `;
 

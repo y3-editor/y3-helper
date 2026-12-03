@@ -14,7 +14,7 @@ import {
     assignMissingLocalArchiveNicknames,
     getLocalArchiveAssignments,
 } from '../multiPlayerArchives';
-import { killGame } from '../killGame';
+import { killGame as killGameProcesses } from '../killGame';
 import { buildMultiLaunchLuaArgs, getMultiLaunchTimeoutMs } from './multiLaunch';
 import { selectReconnectedClient } from './reconnect';
 import {
@@ -315,7 +315,7 @@ export class GameSessionManager extends vscode.Disposable {
             if (multiMode) {
                 return this.failure(
                     'GAME_ALREADY_RUNNING',
-                    'Game is already running. Call stop_game before launching multi mode.',
+                    'Game is already running. Call stop_game (or kill_game) before launching multi mode.',
                     {clients: Client.allClients.map((client) => ({
                         slot: client.slot,
                         name: client.name,
@@ -1368,7 +1368,7 @@ export class GameSessionManager extends vscode.Disposable {
 
         if (!this.currentSession) {
             if (params.forceKillAll === true) {
-                const killed = await killGame({silent: true});
+                const killed = await killGameProcesses({silent: true});
                 return {
                     success: true,
                     force_kill_all: true,
@@ -1378,7 +1378,8 @@ export class GameSessionManager extends vscode.Disposable {
             }
             return {
                 success: false,
-                message: 'No active session'
+                message: 'No active session',
+                hint: 'If a game process is still running, call kill_game to terminate it.'
             };
         }
 
@@ -1399,7 +1400,7 @@ export class GameSessionManager extends vscode.Disposable {
 
             let killed = 0;
             if (params.forceKillAll === true) {
-                killed = await killGame({silent: true});
+                killed = await killGameProcesses({silent: true});
             }
 
             try {
@@ -1416,8 +1417,11 @@ export class GameSessionManager extends vscode.Disposable {
                 force_kill_all: params.forceKillAll === true,
                 killed_processes: killed,
                 message: unconnectedWindowsMayRemain
-                    ? 'Connected windows stopped. Some launched windows never connected and may remain; use forceKillAll to clean them up.'
+                    ? 'Connected windows stopped. Some launched windows never connected and may remain; call kill_game to clean them up.'
                     : 'Multi-player game stopped',
+                hint: params.forceKillAll === true
+                    ? undefined
+                    : 'stop_game only quits the game logic; game processes may stay alive behind the in-game quit confirmation dialog. Call kill_game to terminate them.',
             };
         }
 
@@ -1437,7 +1441,7 @@ export class GameSessionManager extends vscode.Disposable {
 
         let killed = 0;
         if (params.forceKillAll === true) {
-            killed = await killGame({silent: true});
+            killed = await killGameProcesses({silent: true});
         }
 
         // 游戏停止后，主动断开 y3runtime MCP 连接并立即尝试重连
@@ -1453,7 +1457,43 @@ export class GameSessionManager extends vscode.Disposable {
             success: true,
             force_kill_all: params.forceKillAll === true,
             killed_processes: killed,
-            message: 'Game stopped'
+            message: 'Game stopped',
+            hint: params.forceKillAll === true
+                ? undefined
+                : 'stop_game only quits the game logic; the game process may stay alive behind the in-game quit confirmation dialog. Call kill_game to terminate it.',
+        };
+    }
+
+    /**
+     * 强制结束本工程的全部游戏进程（不结束编辑器），并清理会话状态
+     */
+    async killGame(): Promise<any> {
+        this.cancelLaunch = true;
+        this.isLaunching = false;
+
+        const session = this.currentSession;
+        const killed = await killGameProcesses({silent: true});
+
+        if (session) {
+            session.clients = [];
+            session.client = undefined;
+            session.status = 'stopped';
+            session.logManager.cleanup();
+            this.currentSession = undefined;
+        }
+
+        try {
+            await getMcpHub()?.restartConnection('y3runtime');
+        } catch {
+            // 忽略错误
+        }
+
+        return {
+            success: true,
+            killed_processes: killed,
+            message: killed > 0
+                ? `Killed ${killed} game process${killed === 1 ? '' : 'es'}`
+                : 'No running game process found',
         };
     }
 

@@ -335,7 +335,7 @@ export class TCPServer extends vscode.Disposable {
         ));
 
         server.registerTool('stop_game', {
-            description: 'Stop the running game session. Use clientSlot or roleId to stop a specific game window; they are mutually exclusive. In a multi-player session, omitting both stops every connected window; set forceKillAll=true there to also kill remaining game processes for this project (never the editor).',
+            description: 'Stop the game session logically (quit the game client over TCP). It does NOT guarantee the game process exits: the client usually shows an in-game quit confirmation dialog, so the process keeps running until someone clicks it. Call kill_game to actually terminate the processes. Use clientSlot or roleId to stop a specific game window; they are mutually exclusive. In a multi-player session, omitting both stops every connected window; set forceKillAll=true there to also kill remaining game processes for this project (never the editor).',
             inputSchema: {
                 clientSlot: z.number().optional(),
                 roleId: z.number().optional(),
@@ -343,6 +343,13 @@ export class TCPServer extends vscode.Disposable {
             }
         }, async ({ clientSlot, roleId, forceKillAll }) => this.runTool(
             async () => await this.sessionManager.stopGame({ clientSlot, roleId, forceKillAll })
+        ));
+
+        server.registerTool('kill_game', {
+            description: 'Force kill this project\'s game processes (taskkill /T /F, never the editor) and clear the game session. Use it when stop_game left processes alive behind the in-game quit dialog, when windows never connected, or when no game session exists but game windows are still open.',
+            inputSchema: {}
+        }, async () => this.runTool(
+            async () => await this.sessionManager.killGame()
         ));
 
         server.registerTool('get_logs', {
