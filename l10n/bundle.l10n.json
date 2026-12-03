@@ -149,6 +149,7 @@
   "已关闭多开模式": "Multi-instance mode disabled",
   "无法读取阵营角色配置": "Unable to read faction role settings",
   "请手动启动编辑器登录（并选择30天免登录）再使用此功能": "Please manually start the editor login (and select 30 days no login) before using this feature",
+  "未找到可用的玩家角色，请在多开模式中勾选至少一个玩家": "No available player role found. Please check at least one player in multi-instance mode",
   "玩家{0}": "Player {0}",
   "启用调试器": "Enable Debugger",
   "切换调试": "Toggle Debug",

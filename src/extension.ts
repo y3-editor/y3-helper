@@ -33,6 +33,7 @@ import * as editorTable from './editorTable';
 import * as plugin from './plugin';
 import * as y3 from 'y3-helper';
 import { config } from './config';
+import { getDefaultLocalArchiveNickname } from './multiPlayerArchives';
 import * as cloudScript from './cloudScript';
 import * as globalScript from './globalScript';
 import * as luaLanguage from './luaLanguage';
@@ -91,6 +92,31 @@ class Helper {
         });
     }
 
+    /** 通过命令开启多开时自动勾选一个玩家，避免多开状态下没有可启动的角色 */
+    private async ensureMultiPlayerChecked() {
+        if (config.multiPlayers.length > 0) {
+            return;
+        }
+        await env.mapReady();
+        const roleId = env.project?.multiPlayerRoles[0]?.id;
+        if (roleId === undefined) {
+            vscode.window.showWarningMessage(l10n.t('未找到可用的玩家角色，请在多开模式中勾选至少一个玩家'));
+            return;
+        }
+        const nickname = config.multiPlayerNicknames[roleId]
+            ?? env.project?.getMultiPlayerArchiveAssignments()
+                .find((assignment) => assignment.roleId === roleId)?.nickname
+            ?? getDefaultLocalArchiveNickname(config.multiPlayers, config.multiPlayerNicknames, env.editorNickname);
+        config.update(() => {
+            if (!config.multiPlayers.includes(roleId)) {
+                config.multiPlayers.push(roleId);
+            }
+            if (!config.multiPlayerNicknames[roleId]) {
+                config.multiPlayerNicknames[roleId] = nickname;
+            }
+        });
+    }
+
     private registerCommonCommands() {
         vscode.commands.registerCommand('y3-helper.selectAnotherMap', async () => {
             await env.updateMap(false, true);
@@ -100,6 +126,9 @@ class Helper {
         });
         vscode.commands.registerCommand('y3-helper.setMultiMode', async (enabled: boolean | undefined) => {
             const target = typeof enabled === 'boolean' ? enabled : true;
+            if (target) {
+                await this.ensureMultiPlayerChecked();
+            }
             config.update(() => {
                 config.multiMode = target;
             });

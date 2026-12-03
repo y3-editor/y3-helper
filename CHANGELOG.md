@@ -6,6 +6,7 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 
 ## [Unreleased]
 
+- 通过命令开启多开模式时，若还没有勾选玩家，会自动勾选第一个玩家，避免多开状态下没有可启动的角色。
 - MCP 新增 `kill_game` 工具强制结束游戏进程；`stop_game` 明确为只退出游戏逻辑，进程可能停留在游戏内退出确认框。
 - 关闭游戏进程（命令与 MCP 的 `kill_game`）在检测到游戏进程时会先确保提权代理已连接（可能弹一次 UAC），以便终止以管理员权限启动的游戏。
 - 侧边栏的勾选项、多开玩家、调试器标记和启动地图选择现在会按项目记住，重启 VS Code 后自动恢复。
