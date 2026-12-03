@@ -12,6 +12,7 @@ import { env } from './env';
 import { runShell } from './runShell';
 import { askRepoSource, initY3Library, isManagedY3LibraryRepo, Y3_LIBRARY_REPO_URLS, Y3LibraryInitResult } from './y3LibraryInit';
 import { CLOUD_SCRIPT_REPO_URLS, CloudScriptInitResult, initCloudScript } from './cloudScriptInit';
+import { syncMockMls } from './mockMls';
 import {
     getConfigRepoUrl, checkForUpdates, performUpdate, forceRemoteUpdate, clearCachedUpdateStatus,
     getCachedUpdateStatus, getCloneY3MakerPreference, getY3MakerDirState,
@@ -586,6 +587,8 @@ class Helper {
                     }
                     await env.refreshCloudScript();
                     mainMenu.refresh();
+                    await env.editorReady(false);
+                    await syncMockMls();
                 });
             } finally {
                 running = false;

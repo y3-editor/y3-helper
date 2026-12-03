@@ -6,6 +6,7 @@ import { updateHelperPortFile } from './console';
 import * as l10n from '@vscode/l10n';
 import { findDuplicateMultiPlayerRoles, findInvalidMultiPlayerRoles } from './multiPlayerRoles';
 import { MultiPlayerArchiveAssignment, resolveLocalArchiveAssignments } from './multiPlayerArchives';
+import { syncMockMls } from './mockMls';
 
 
 export interface LaunchOptions {
@@ -88,6 +89,8 @@ export class GameLauncher {
         if (!editorExeUri) {
             return this.fail(options, 'EDITOR_NOT_FOUND', l10n.t("未找到编辑器！"));
         }
+        // 云脚本程序由助手内置版本托管，启动前对齐到同一份
+        await syncMockMls();
 
         let archiveAssignments: MultiPlayerArchiveAssignment[] | undefined;
         if (options?.multi) {
