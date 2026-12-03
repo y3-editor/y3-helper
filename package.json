@@ -551,6 +551,23 @@
                     "default": "webview",
                     "scope": "resource"
                 },
+                "Y3-Helper.CloudScriptSyncMode": {
+                    "title": "%云脚本程序同步%",
+                    "description": "%云脚本程序同步说明%",
+                    "type": "string",
+                    "enum": [
+                        "off",
+                        "auto",
+                        "always"
+                    ],
+                    "enumDescriptions": [
+                        "%云脚本程序同步-off%",
+                        "%云脚本程序同步-auto%",
+                        "%云脚本程序同步-always%"
+                    ],
+                    "default": "auto",
+                    "scope": "window"
+                },
                 "Y3Maker.CodeChatRequestTimeoutMs": {
                     "title": "Y3Maker Chat Request Timeout (ms)",
                     "description": "OpenAI-compatible chat completion timeout. Default keeps the previous behavior: 60000 ms. Increase to 300000-600000 ms for slow local providers such as CLIProxyAPI.",
