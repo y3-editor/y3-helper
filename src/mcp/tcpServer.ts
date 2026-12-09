@@ -10,7 +10,7 @@ import { GameSessionManager } from './gameSessionManager';
 import { define } from '../customDefine';
 import type { UINode } from '../customDefine/ui';
 import * as envImport from '../env';
-import { MCP_HTTP_PORT, MCP_INSTRUCTIONS } from './mcpInfo';
+import { MCP_HTTP_PORT, IS_VALID_MCP_PORT, MCP_ENDPOINT_FOR_PORT, MCP_INSTRUCTIONS_FOR_ENDPOINT } from './mcpInfo';
 import { RUNTIME_UI_TOUCH_OPTIONS } from './runtimeUi';
 import { generateAllGmp } from '../tools/gmpProject';
 
@@ -36,6 +36,8 @@ function hasMethod(message: unknown): message is { method: string } {
 
 export class TCPServer extends vscode.Disposable {
     private httpServer?: http.Server;
+    private binding = false;
+    private disposed = false;
     private readonly sessionManager: GameSessionManager;
     private readonly mcpSessions = new Map<string, MCPSession>();
 
@@ -51,13 +53,69 @@ export class TCPServer extends vscode.Disposable {
         38: 'Sequence_Animation',
     };
 
-    constructor() {
+    constructor(private listeningPort = MCP_HTTP_PORT) {
         super(() => this.dispose());
         this.sessionManager = new GameSessionManager();
     }
 
+    get port(): number {
+        return this.listeningPort;
+    }
+
+    get endpoint(): string {
+        return MCP_ENDPOINT_FOR_PORT(this.port);
+    }
+
     async start(): Promise<boolean> {
-        return await this.startHTTPServer();
+        return this.rebind(this.listeningPort);
+    }
+
+    /**
+     * Reserve the new listener before saving settings. A bind or save failure leaves
+     * the old HTTP endpoint and its sessions untouched. The game connection manager
+     * stays alive; only MCP clients need to reconnect when the endpoint changes.
+     */
+    async rebind(port: number, save?: () => PromiseLike<void>): Promise<boolean> {
+        if (this.disposed || this.binding || !IS_VALID_MCP_PORT(port)) {
+            return false;
+        }
+        this.binding = true;
+        let next: http.Server | undefined;
+        try {
+            if (this.httpServer && this.listeningPort === port) {
+                await save?.();
+                return !this.disposed;
+            }
+            next = await this.bindHTTPServer(port);
+            if (!next || this.disposed) {
+                return false;
+            }
+            await save?.();
+            if (this.disposed) {
+                return false;
+            }
+            const previous = this.httpServer;
+            this.httpServer = next;
+            this.listeningPort = port;
+            next = undefined;
+            for (const id of this.mcpSessions.keys()) {
+                void this.closeSession(id);
+            }
+            this.closeHTTPServer(previous);
+            tools.log.info(`[MCP] Streamable HTTP server listening on ${this.endpoint}`);
+            return true;
+        } finally {
+            this.closeHTTPServer(next);
+            this.binding = false;
+        }
+    }
+
+    private closeHTTPServer(listener?: http.Server): void {
+        if (!listener) {
+            return;
+        }
+        listener.close();
+        listener.closeAllConnections();
     }
 
     private getHeaderValue(value: string | string[] | undefined): string | undefined {
@@ -113,28 +171,34 @@ export class TCPServer extends vscode.Disposable {
         });
     }
 
-    private async startHTTPServer(): Promise<boolean> {
-        this.httpServer = http.createServer((req, res) => {
-            void this.handleHTTPRequest(req, res);
+    private async bindHTTPServer(port: number): Promise<http.Server | undefined> {
+        const listener = http.createServer((req, res) => {
+            if (this.httpServer !== listener) {
+                this.writeJsonResponse(res, 503, { error: 'MCP listener is not active' });
+                return;
+            }
+            void this.handleHTTPRequest(listener, req, res);
         });
 
-        return await new Promise<boolean>((resolve, reject) => {
-            this.httpServer!.listen(MCP_HTTP_PORT, '127.0.0.1', () => {
-                tools.log.info(`[MCP] Streamable HTTP server listening on http://127.0.0.1:${MCP_HTTP_PORT}/mcp`);
-                resolve(true);
-            });
-            this.httpServer!.on('error', (error: NodeJS.ErrnoException) => {
+        return new Promise((resolve, reject) => {
+            const onError = (error: NodeJS.ErrnoException) => {
                 if (error.code === 'EADDRINUSE') {
-                    tools.log.warn(`[MCP] Port ${MCP_HTTP_PORT} is already in use`);
-                    resolve(false);
+                    tools.log.warn(`[MCP] Port ${port} is already in use`);
+                    resolve(undefined);
                 } else {
                     reject(error);
                 }
+            };
+            listener.once('error', onError);
+            listener.listen(port, '127.0.0.1', () => {
+                listener.off('error', onError);
+                listener.on('error', (error) => tools.log.error('[MCP] Listener error:', error));
+                resolve(listener);
             });
         });
     }
 
-    private async handleHTTPRequest(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+    private async handleHTTPRequest(listener: http.Server, req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
         const origin = this.getHeaderValue(req.headers.origin);
         if (!this.isAllowedOrigin(origin)) {
             this.writeJsonResponse(res, 403, { error: 'Forbidden origin' });
@@ -156,7 +220,7 @@ export class TCPServer extends vscode.Disposable {
             if (url === '/mcp' || url.startsWith('/mcp?')) {
                 switch (req.method) {
                     case 'POST':
-                        await this.handleMCPPost(req, res);
+                        await this.handleMCPPost(listener, req, res);
                         return;
                     case 'GET':
                     case 'DELETE':
@@ -172,7 +236,7 @@ export class TCPServer extends vscode.Disposable {
                 this.writeJsonResponse(res, 200, {
                     status: 'ok',
                     transport: 'streamable-http',
-                    port: MCP_HTTP_PORT,
+                    port: this.port,
                     activeSessions: this.mcpSessions.size
                 });
                 return;
@@ -187,8 +251,12 @@ export class TCPServer extends vscode.Disposable {
         }
     }
 
-    private async handleMCPPost(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+    private async handleMCPPost(listener: http.Server, req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
         const body = await this.readBody(req);
+        if (this.httpServer !== listener) {
+            this.writeJsonResponse(res, 503, { error: 'MCP endpoint changed' });
+            return;
+        }
         let parsedBody: unknown;
 
         try {
@@ -220,7 +288,12 @@ export class TCPServer extends vscode.Disposable {
             return;
         }
 
-        const { transport } = await this.createSessionTransport();
+        const { server, transport } = await this.createSessionTransport(listener);
+        if (this.httpServer !== listener) {
+            await server.close();
+            this.writeJsonResponse(res, 503, { error: 'MCP endpoint changed' });
+            return;
+        }
         await transport.handleRequest(req, res, parsedBody);
     }
 
@@ -254,12 +327,16 @@ export class TCPServer extends vscode.Disposable {
         }
     }
 
-    private async createSessionTransport(): Promise<{ server: McpServer; transport: StreamableHTTPServerTransport }> {
+    private async createSessionTransport(listener: http.Server): Promise<{ server: McpServer; transport: StreamableHTTPServerTransport }> {
         const server = this.createMcpServer();
         const transport = new StreamableHTTPServerTransport({
             sessionIdGenerator: () => crypto.randomUUID(),
             enableJsonResponse: true,
             onsessioninitialized: (sessionId) => {
+                if (this.httpServer !== listener) {
+                    void server.close().catch((error) => tools.log.warn('[MCP] Stale session:', error));
+                    return;
+                }
                 this.mcpSessions.set(sessionId, {
                     id: sessionId,
                     createdAt: Date.now(),
@@ -289,7 +366,7 @@ export class TCPServer extends vscode.Disposable {
             name: 'y3-helper',
             version: '1.0.0'
         }, {
-            instructions: MCP_INSTRUCTIONS
+            instructions: MCP_INSTRUCTIONS_FOR_ENDPOINT(this.endpoint)
         });
 
         server.registerTool('launch_game', {
@@ -575,12 +652,18 @@ export class TCPServer extends vscode.Disposable {
     }
 
     dispose(): void {
+        if (this.disposed) {
+            return;
+        }
+        this.disposed = true;
         const sessionIds = Array.from(this.mcpSessions.keys());
         for (const sessionId of sessionIds) {
             void this.closeSession(sessionId);
         }
 
-        this.httpServer?.close();
+        const listener = this.httpServer;
+        this.httpServer = undefined;
+        this.closeHTTPServer(listener);
         this.sessionManager.dispose();
     }
 }

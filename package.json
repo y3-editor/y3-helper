@@ -417,6 +417,16 @@
                 "category": "%Y3开发助手%"
             },
             {
+                "command": "y3-helper.configureMcpPort",
+                "title": "设置本项目的 MCP 端口",
+                "category": "%Y3开发助手%"
+            },
+            {
+                "command": "y3-helper.copyMcpEndpoint",
+                "title": "复制本项目的 MCP 地址",
+                "category": "%Y3开发助手%"
+            },
+            {
                 "command": "y3-helper.showMcpDoc",
                 "title": "查看 MCP 接入文档",
                 "category": "%Y3开发助手%"
@@ -468,6 +478,15 @@
                     ],
                     "default": "ask",
                     "scope": "window"
+                },
+                "Y3-Helper.McpHttpPort": {
+                    "title": "Y3 Helper MCP HTTP 端口",
+                    "description": "项目级本机 MCP 端口。未配置时先尝试 8766；如被占用，从 8770 起依次找首个可监听端口并保存。侧栏修改后立即应用。",
+                    "type": "integer",
+                    "default": 8766,
+                    "minimum": 1024,
+                    "maximum": 65535,
+                    "scope": "resource"
                 },
                 "Y3-Helper.ServerPort": {
                     "title": "%客户端连接端口%",

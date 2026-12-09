@@ -1,5 +1,36 @@
 export const MCP_HTTP_PORT = 8766;
+export const MCP_FIRST_FALLBACK_PORT = 8770;
+export const MCP_MAX_PORT = 65535;
+export const MCP_PORT_SETTING = 'McpHttpPort';
+
+export const IS_VALID_MCP_PORT = (value: unknown): value is number =>
+    typeof value === 'number' && Number.isInteger(value) && value >= 1024 && value <= MCP_MAX_PORT;
+
 export const MCP_ENDPOINT = `http://127.0.0.1:${MCP_HTTP_PORT}/mcp`;
+export const MCP_ENDPOINT_FOR_PORT = (port: number): string => `http://127.0.0.1:${port}/mcp`;
+
+/** Use the real listener to reserve a port; a separate availability probe can race another window. */
+export const BIND_PROJECT_MCP_PORT = async (
+    preferred: number,
+    allowFallback: boolean,
+    bind: (port: number, persist: boolean) => Promise<boolean>,
+    active: () => boolean = () => true,
+): Promise<number | undefined> => {
+    if (!active()) {
+        return undefined;
+    }
+    if (await bind(preferred, false)) {
+        return preferred;
+    }
+    if (allowFallback) {
+        for (let port = MCP_FIRST_FALLBACK_PORT; port <= MCP_MAX_PORT && active(); port++) {
+            if (port !== preferred && await bind(port, true)) {
+                return port;
+            }
+        }
+    }
+    return undefined;
+};
 
 const FENCE = '```';
 
@@ -69,6 +100,7 @@ export const MCP_DOC = `# Y3-Helper MCP 接入说明
 - 地址：${MCP_ENDPOINT}
 - 前置条件：用 VS Code 打开已初始化的 Y3 工程，且 Y3 开发助手扩展已激活
 - 启动方式：扩展激活后自动启动；也可在命令面板执行 \`y3-helper.startMCPServer\` / \`y3-helper.stopMCPServer\`
+- 未配置端口的项目先尝试 8766。被占用时从 8770 起顺序监听，并将首个成功的端口保存到项目设置。已配置端口不会自动改动。
 - 仅本机可访问（127.0.0.1），VS Code 关闭后服务停止
 
 ## 客户端配置
@@ -85,7 +117,7 @@ ${FENCE}json
 ${Y3MAKER_CONFIG}
 ${FENCE}
 
-初始化过的工程通常已自带该配置，无需手动添加。
+如果工程已有该条目，请核对 URL 是否等于上面的实际监听地址。切换端口后，外部客户端的旧 URL 不会自动更新。
 
 ### Claude Code
 
@@ -132,3 +164,7 @@ ${TOOL_TABLE}
 8. \`stop_game\` 只让游戏逻辑退出，进程通常停在游戏内的退出确认框；要真正结束进程（含未连接窗口、无会话残留）请调用 \`kill_game\`
 `;
 
+export const MCP_INSTRUCTIONS_FOR_ENDPOINT = (endpoint: string): string =>
+    MCP_INSTRUCTIONS.replaceAll(MCP_ENDPOINT, endpoint);
+export const MCP_DOC_FOR_ENDPOINT = (endpoint: string): string =>
+    MCP_DOC.replaceAll(MCP_ENDPOINT, endpoint);
