@@ -40,6 +40,7 @@ import * as luaLanguage from './luaLanguage';
 import * as ecaCompiler from './ecaCompiler';
 import * as l10n from '@vscode/l10n';
 import * as mcp from './mcp';
+import { MCP_FIRST_FALLBACK_PORT, MCP_PORT_SETTING, BIND_PROJECT_MCP_PORT, IS_VALID_MCP_PORT, MCP_DOC_FOR_ENDPOINT, MCP_ENDPOINT_FOR_PORT } from './mcp/mcpInfo';
 import { getMcpHub } from './codemaker/mcpHandlers';
 import { initCodeMaker, stopCodeMaker, webviewProvider } from './codemaker';
 
@@ -77,6 +78,8 @@ class Helper {
     private context: vscode.ExtensionContext;
     private tcpServer?: mcp.TCPServer;
     private autoStartMCPTask?: Promise<void>;
+    private mcpBusy = false;
+    private mcpClosed = false;
     private mcpDefinitionProvider?: mcp.McpDefinitionProvider;
 
     constructor(context: vscode.ExtensionContext) {
@@ -877,34 +880,108 @@ class Helper {
         });
     }
 
-    private async startTCPServer(silent: boolean = false): Promise<boolean> {
+    private mcpProjectSettings() {
+        const project = env.projectUri;
+        const folder = project && vscode.workspace.getWorkspaceFolder(project);
+        if (!folder || !project ||
+            folder.uri.toString().toLowerCase() !== project.toString().toLowerCase()) {
+            return undefined;
+        }
+        return {
+            folder,
+            configuration: vscode.workspace.getConfiguration('Y3-Helper', folder.uri),
+            target: vscode.workspace.workspaceFile
+                ? vscode.ConfigurationTarget.WorkspaceFolder
+                : vscode.ConfigurationTarget.Workspace,
+        };
+    }
+
+    private getPinnedMcpPort(settings = this.mcpProjectSettings()): number | undefined {
+        const record = settings?.configuration.inspect<number>(MCP_PORT_SETTING);
+        const configured = settings?.target === vscode.ConfigurationTarget.WorkspaceFolder
+            ? record?.workspaceFolderValue
+            : record?.workspaceValue;
+        return IS_VALID_MCP_PORT(configured) ? configured : undefined;
+    }
+
+    private getMcpPort(): number {
+        return this.getPinnedMcpPort() ?? mcp.MCP_HTTP_PORT;
+    }
+
+    private currentMcpEndpoint(): string {
+        return this.tcpServer?.endpoint ?? MCP_ENDPOINT_FOR_PORT(this.getMcpPort());
+    }
+
+    private refreshMcpStatus() {
+        this.mcpDefinitionProvider?.refresh();
+        void mainMenu.refresh();
+    }
+
+    private async startTCPServer(silent = false, manualPort?: number, save?: () => PromiseLike<void>): Promise<boolean> {
+        if (this.mcpBusy || this.mcpClosed) {
+            if (!silent) {
+                void vscode.window.showWarningMessage(l10n.t('MCP 服务正在切换，请稍后再试。'));
+            }
+            return false;
+        }
+        this.mcpBusy = true;
+        const existing = this.tcpServer;
+        const candidate = existing ?? new mcp.TCPServer();
+        const settings = this.mcpProjectSettings();
+        const pinned = this.getPinnedMcpPort(settings);
+        const port = manualPort ?? pinned ?? mcp.MCP_HTTP_PORT;
+        const findFallback = !existing && manualPort === undefined && pinned === undefined && settings !== undefined;
+        let applied = false;
         try {
-            this.tcpServer = new mcp.TCPServer();
-            const started = await this.tcpServer.start();
-            if (!started) {
-                this.tcpServer.dispose();
-                this.tcpServer = undefined;
-                tools.log.warn('[Y3-Helper] MCP HTTP server did not bind to port 8766');
-                if (!silent) {
-                    vscode.window.showWarningMessage(l10n.t('MCP Server 端口 8766 已被占用，当前实例未启动'));
+            const selected = await BIND_PROJECT_MCP_PORT(port, findFallback, (attempt, persist) => {
+                if (!persist || !settings) {
+                    return candidate.rebind(attempt, save);
+                }
+                return candidate.rebind(attempt, async () => {
+                    if (this.mcpProjectSettings()?.folder.uri.toString() !== settings.folder.uri.toString()) {
+                        throw new Error(l10n.t('工作区已切换，取消保存自动选择的 MCP 端口。'));
+                    }
+                    await settings.configuration.update(MCP_PORT_SETTING, attempt, settings.target);
+                });
+            }, () => !this.mcpClosed && (
+                !settings || this.mcpProjectSettings()?.folder.uri.toString() === settings.folder.uri.toString()
+            ));
+            if (selected === undefined || this.mcpClosed) {
+                if (!silent && !this.mcpClosed) {
+                    void vscode.window.showWarningMessage(existing
+                        ? l10n.t('MCP 端口 {0} 无法监听。保留原端口 {1}，未保存。', port, existing.port)
+                        : findFallback
+                            ? l10n.t('MCP 默认端口及从 {0} 起的备用端口均无法监听，未启动。', MCP_FIRST_FALLBACK_PORT)
+                            : l10n.t('MCP 端口 {0} 无法监听，未启动。', port));
                 }
                 return false;
             }
-            tools.log.info('[Y3-Helper] MCP Server started');
-            // TCPServer 就绪后再启动 McpHub，避免 McpHub 连接 y3-helper:8766 时端口尚未监听
-            // 确保 McpHub 已启动（注册文件监听 + 初始化 MCP servers）
-            const hub = getMcpHub();
-            if (hub) {
-                await hub.start();
+            this.tcpServer = candidate;
+            applied = true;
+            if (selected !== port) {
+                tools.log.info(`[Y3-Helper] Default MCP port ${port} occupied; saved project port ${selected}`);
             }
-            this.mcpDefinitionProvider?.refresh();
+            this.refreshMcpStatus();
+            if (!existing) {
+                // Hub failures must not report that a successful bind failed.
+                void getMcpHub()?.start().catch((error) => tools.log.error('[Y3-Helper] MCP client hub startup failed:', error));
+            }
             return true;
         } catch (error) {
-            tools.log.error('[Y3-Helper] Failed to start MCP Server:', error);
-            if (!silent) {
-                vscode.window.showErrorMessage(l10n.t('启动 MCP Server 失败'));
+            tools.log.error('[Y3-Helper] Failed to apply MCP endpoint:', error);
+            if (!silent && !this.mcpClosed) {
+                void vscode.window.showErrorMessage(l10n.t(
+                    '无法应用 MCP 端口 {0}。旧端口和原设置未切换：{1}',
+                    port, error instanceof Error ? error.message : String(error),
+                ));
             }
             return false;
+        } finally {
+            if (!existing && !applied) {
+                candidate.dispose();
+            }
+            this.mcpBusy = false;
+            this.refreshMcpStatus();
         }
     }
 
@@ -912,15 +989,18 @@ class Helper {
         if (this.tcpServer) {
             this.tcpServer.dispose();
             this.tcpServer = undefined;
-            this.mcpDefinitionProvider?.refresh();
+            this.refreshMcpStatus();
             tools.log.info('[Y3-Helper] TCP Server stopped');
         }
     }
 
     private registerMcpServerDefinitionProvider() {
-        const provider = new mcp.McpDefinitionProvider(() => !!this.tcpServer);
+        const provider = new mcp.McpDefinitionProvider(() => this.tcpServer?.endpoint);
         this.mcpDefinitionProvider = provider;
-        this.context.subscriptions.push(provider, provider.register());
+        this.context.subscriptions.push(provider, provider.register(), new vscode.Disposable(() => {
+            this.mcpClosed = true;
+            this.stopTCPServer();
+        }));
     }
 
     private async tryAutoStartMCP() {
@@ -949,29 +1029,86 @@ class Helper {
     }
 
     private registerCommandOfMCP() {
-        vscode.commands.registerCommand('y3-helper.startMCPServer', async () => {
+        const register = (name: string, callback: (...args: any[]) => unknown) =>
+            this.context.subscriptions.push(vscode.commands.registerCommand(name, callback));
+
+        register('y3-helper.getMcpServiceState', () => ({
+            configuredPort: this.getMcpPort(),
+            runningPort: this.tcpServer?.port,
+        }));
+
+        register('y3-helper.configureMcpPort', async () => {
+            await env.mapReady();
+            const settings = this.mcpProjectSettings();
+            if (!env.project || !settings) {
+                void vscode.window.showWarningMessage(l10n.t('请先将此 Y3 地图的根目录作为 VS Code 工作区文件夹打开。'));
+                return;
+            }
+            const entered = await vscode.window.showInputBox({
+                title: l10n.t('设置本项目的 MCP 端口'),
+                value: String(this.getMcpPort()),
+                prompt: l10n.t('端口保存到当前地图项目，按 Enter 立即切换监听。默认 8766。'),
+                validateInput: (value) => /^\d+$/.test(value.trim()) && IS_VALID_MCP_PORT(Number(value))
+                    ? undefined : l10n.t('请输入 1024 到 65535 之间的整数端口。'),
+            });
+            if (entered === undefined) {
+                return;
+            }
+            if (this.mcpProjectSettings()?.folder.uri.toString() !== settings.folder.uri.toString()) {
+                void vscode.window.showWarningMessage(l10n.t('工作区已切换，未保存 MCP 端口。'));
+                return;
+            }
+            const port = Number(entered);
+            if (!IS_VALID_MCP_PORT(port)) {
+                return;
+            }
+            const started = await this.startTCPServer(false, port,
+                () => settings.configuration.update(MCP_PORT_SETTING, port, settings.target));
+            if (started) {
+                void vscode.window.showInformationMessage(l10n.t('项目 MCP 端口已保存并应用：{0}', MCP_ENDPOINT_FOR_PORT(port)));
+            }
+        });
+
+        register('y3-helper.copyMcpEndpoint', async () => {
+            const endpoint = this.tcpServer?.endpoint ?? MCP_ENDPOINT_FOR_PORT(this.getMcpPort());
+            await vscode.env.clipboard.writeText(endpoint);
+            void vscode.window.showInformationMessage(this.tcpServer
+                ? l10n.t('已复制正在监听的 MCP 地址：{0}', endpoint)
+                : l10n.t('已复制配置地址（MCP 服务未启动）：{0}', endpoint));
+        });
+
+        register('y3-helper.startMCPServer', async () => {
+            await env.mapReady();
+            if (!env.project) {
+                void vscode.window.showWarningMessage(l10n.t('未检测到已初始化的 Y3 地图。'));
+                return;
+            }
             if (this.tcpServer) {
-                vscode.window.showInformationMessage(l10n.t('MCP Server 已经在运行'));
+                void vscode.window.showInformationMessage(l10n.t('MCP Server 正在运行：{0}', this.tcpServer.endpoint));
                 return;
             }
             if (await this.startTCPServer()) {
-                vscode.window.showInformationMessage(l10n.t('MCP Server 已启动'));
+                void vscode.window.showInformationMessage(l10n.t('MCP Server 已启动：{0}', this.currentMcpEndpoint()));
             }
         });
 
-        vscode.commands.registerCommand('y3-helper.stopMCPServer', () => {
+        register('y3-helper.stopMCPServer', () => {
+            if (this.mcpBusy) {
+                void vscode.window.showWarningMessage(l10n.t('MCP 服务正在切换，请稍后再试。'));
+                return;
+            }
             if (!this.tcpServer) {
-                vscode.window.showInformationMessage(l10n.t('MCP Server 未运行'));
+                void vscode.window.showInformationMessage(l10n.t('MCP Server 未运行'));
                 return;
             }
             this.stopTCPServer();
-            vscode.window.showInformationMessage(l10n.t('MCP Server 已停止'));
+            void vscode.window.showInformationMessage(l10n.t('MCP Server 已停止'));
         });
 
-        vscode.commands.registerCommand('y3-helper.showMcpDoc', async () => {
+        register('y3-helper.showMcpDoc', async () => {
             const document = await vscode.workspace.openTextDocument({
                 language: 'markdown',
-                content: mcp.MCP_DOC,
+                content: MCP_DOC_FOR_ENDPOINT(this.tcpServer?.endpoint ?? MCP_ENDPOINT_FOR_PORT(this.getMcpPort())),
             });
             await vscode.window.showTextDocument(document);
         });

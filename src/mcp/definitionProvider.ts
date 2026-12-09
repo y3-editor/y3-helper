@@ -1,6 +1,5 @@
 import * as vscode from 'vscode';
 import * as l10n from '@vscode/l10n';
-import { MCP_ENDPOINT } from './mcpInfo';
 
 export const MCP_SERVER_PROVIDER_ID = 'y3-helper.mcp-servers';
 
@@ -9,17 +8,18 @@ export class McpDefinitionProvider implements vscode.McpServerDefinitionProvider
 
     readonly onDidChangeMcpServerDefinitions = this.changeEmitter.event;
 
-    constructor(private readonly isServerRunning: () => boolean) { }
+    constructor(private readonly getEndpoint: () => string | undefined) { }
 
     register(): vscode.Disposable {
         return vscode.lm.registerMcpServerDefinitionProvider(MCP_SERVER_PROVIDER_ID, this);
     }
 
     provideMcpServerDefinitions(): vscode.McpServerDefinition[] {
-        if (!this.isServerRunning()) {
+        const endpoint = this.getEndpoint();
+        if (!endpoint) {
             return [];
         }
-        return [new vscode.McpHttpServerDefinition(l10n.t('Y3开发助手'), vscode.Uri.parse(MCP_ENDPOINT))];
+        return [new vscode.McpHttpServerDefinition(l10n.t('Y3开发助手'), vscode.Uri.parse(endpoint))];
     }
 
     refresh(): void {

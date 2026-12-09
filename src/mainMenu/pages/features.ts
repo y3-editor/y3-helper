@@ -11,6 +11,41 @@ import { getDefaultLocalArchiveNickname } from '../../multiPlayerArchives';
 import { isY3LibraryInitialized } from '../../y3LibraryInit';
 import { filterPlayerSelection, normalizeLaunchMap } from '../../configSnapshot';
 
+interface McpSidebarState {
+    configuredPort: number;
+    runningPort?: number;
+}
+
+function mcpServiceMenu() {
+    const state = () => vscode.commands.executeCommand<McpSidebarState>('y3-helper.getMcpServiceState');
+    const item = (label: string, icon: string, command: string, show?: () => Promise<boolean>) =>
+        new TreeNode(label, {
+            iconPath: new vscode.ThemeIcon(icon),
+            command: { command, title: label },
+            show,
+        });
+    return new TreeNode(l10n.t('MCP 服务'), {
+        iconPath: new vscode.ThemeIcon('plug'),
+        collapsibleState: vscode.TreeItemCollapsibleState.Collapsed,
+        show: () => env.project !== undefined,
+        async update(node) {
+            const current = await state();
+            if (current) {
+                node.description = current.runningPort === undefined
+                    ? l10n.t('已停止 · {0}', current.configuredPort)
+                    : l10n.t('监听中 · {0}', current.runningPort);
+            }
+        },
+        childs: [
+            item(l10n.t('设置本项目的 MCP 端口'), 'settings-gear', 'y3-helper.configureMcpPort'),
+            item(l10n.t('复制本项目的 MCP 地址'), 'copy', 'y3-helper.copyMcpEndpoint'),
+            item(l10n.t('启动 MCP Server'), 'play', 'y3-helper.startMCPServer', async () => (await state())?.runningPort === undefined),
+            item(l10n.t('停止 MCP Server'), 'debug-stop', 'y3-helper.stopMCPServer', async () => (await state())?.runningPort !== undefined),
+            item(l10n.t('查看接入文档'), 'book', 'y3-helper.showMcpDoc'),
+        ],
+    });
+}
+
 /** “初始化Y3库”是否已完成。启用全局脚本后仓库位于 global_script/y3。 */
 async function isY3RepoInited() {
     const y3Uri = env.y3RepoUri;
@@ -555,6 +590,7 @@ export class 功能 extends TreeNode {
                     },
                     show: () => WebviewTerminal.hasDisposedPanel(),
                 }),
+                mcpServiceMenu(),
                 多开模式(),
                 启用Tracy(),
                 切换自定义视图(),
